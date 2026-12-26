@@ -1,0 +1,80 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --bg-canvas: #fbf8f3;
+    --bg-surface: #ffffff;
+    --bg-subtle: #f3ede2;
+    --border-hairline: #e6dccb;
+    --text-primary: #1f1916;
+    --text-secondary: #5c5048;
+    --accent-crimson: #9e1b24;
+    --accent-zari: #c78b1b;
+    --accent-indigo: #1e3a6e;
+  }
+
+  .dark {
+    --bg-canvas: #0f1117;
+    --bg-surface: #171a23;
+    --bg-subtle: #1f2430;
+    --border-hairline: #2c3242;
+    --text-primary: #f5efe6;
+    --text-secondary: #ada296;
+    --accent-crimson: #e05a64;
+    --accent-zari: #e5b24c;
+    --accent-indigo: #7aa2f7;
+  }
+
+  html {
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    -webkit-font-smoothing: antialiased;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+  }
+}
+
+.font-display {
+  font-family: 'Cormorant Garamond', Georgia, serif;
+}
+
+.font-mono-meta {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+}
+
+.handloom-grid-bg {
+  background-image:
+    linear-gradient(to right, rgba(158, 27, 36, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(199, 139, 27, 0.05) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.dark .handloom-grid-bg {
+  background-image:
+    linear-gradient(to right, rgba(229, 178, 76, 0.05) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(224, 90, 100, 0.05) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.zari-border-strip {
+  background: repeating-linear-gradient(
+    90deg,
+    #9e1b24 0px,
+    #9e1b24 14px,
+    #d49b27 14px,
+    #d49b27 22px,
+    #0f5e59 22px,
+    #0f5e59 36px,
+    #d49b27 36px,
+    #d49b27 44px
+  );
+}
