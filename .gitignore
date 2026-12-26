@@ -1,0 +1,51 @@
+# Dependencies
+**/node_modules/
+
+# Build output & caches
+**/.dart_tool/
+**/build/
+**/dist/
+**/.vite/
+**/.gradle/
+**/.idea/
+**/*.iml
+**/*.tsbuildinfo
+**/android/local.properties
+**/android/signing.properties
+**/android/app/src/main/assets/www/
+**/.flutter-plugins-dependencies
+*.cache.dill*
+
+# APK binaries, keystores, signing keys & secrets
+*.apk
+*.aab
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+key.properties
+signing.properties
+.env
+.env.*
+!.env.example
+
+# Local SQLite database files
+**/server/data/*.sqlite
+**/server/data/*.sqlite-wal
+**/server/data/*.sqlite-shm
+
+# Session logs stay local; the folder is kept via .gitkeep
+*.log
+!**/.gitkeep
+
+# Generated keylogger binaries/build output
+**/keylogger/Windows/klog.exe
+**/keylogger/Windows/klog_main.exe
+**/keylogger/Windows/*.obj
+**/keylogger/Windows/*.pdb
+
+# OS noise
+.DS_Store
+Thumbs.db
