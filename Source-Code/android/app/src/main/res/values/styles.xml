@@ -1,0 +1,8 @@
+<resources>
+    <style name="Theme.Weavora" parent="@android:style/Theme.DeviceDefault.Light.NoActionBar">
+        <item name="android:windowBackground">@color/weavora_canvas</item>
+        <item name="android:statusBarColor">@color/weavora_crimson</item>
+    </style>
+    <color name="weavora_canvas">#FBF8F3</color>
+    <color name="weavora_crimson">#9E1B24</color>
+</resources>

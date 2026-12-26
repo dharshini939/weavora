@@ -1,0 +1,56 @@
+apply plugin: 'com.android.application'
+
+def signingProps = new Properties()
+def signingPropsFile = rootProject.file('signing.properties')
+if (signingPropsFile.exists()) {
+    signingPropsFile.withInputStream { signingProps.load(it) }
+}
+
+android {
+    namespace 'com.weavora.heritage'
+    compileSdk 37
+
+    defaultConfig {
+        applicationId 'com.weavora.heritage'
+        minSdk 24
+        targetSdk 37
+        versionCode 1
+        versionName '1.0.0'
+    }
+
+    signingConfigs {
+        release {
+            def storePath = signingProps.getProperty('storeFile') ?: System.getenv('WEAVORA_KEYSTORE_PATH')
+            def storePass = signingProps.getProperty('storePassword') ?: System.getenv('WEAVORA_KEYSTORE_PASSWORD')
+            def aliasName = signingProps.getProperty('keyAlias') ?: System.getenv('WEAVORA_KEY_ALIAS')
+            def keyPass = signingProps.getProperty('keyPassword') ?: System.getenv('WEAVORA_KEY_PASSWORD')
+            if (storePath && storePass && aliasName && keyPass) {
+                storeFile file(storePath)
+                storePassword storePass
+                keyAlias aliasName
+                keyPassword keyPass
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            shrinkResources false
+            if (signingConfigs.release.storeFile != null) {
+                signingConfig signingConfigs.release
+            }
+        }
+        debug {
+            applicationIdSuffix '.debug'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+}
