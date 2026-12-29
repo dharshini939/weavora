@@ -244,4 +244,53 @@ describe('Weavora Heritage API integration', () => {
     assert.equal(del.status, 200);
     assert.equal(del.data.deleted, true);
   });
+
+  it('returns real users dashboard statistics and auto-updates on registration and search', async () => {
+    const beforeDash = await apiFetch('/api/users/dashboard');
+    assert.equal(beforeDash.status, 200);
+    const initialTotal = beforeDash.data.summary.totalUsers;
+    assert.ok(initialTotal >= 2);
+    assert.equal(beforeDash.data.dailyStats.length, 7);
+    assert.equal(beforeDash.data.weeklyStats.length, 4);
+    assert.equal(beforeDash.data.monthlyStats.length, 6);
+
+    // Register a brand new user
+    const reg = await apiFetch('/api/auth/register', {
+      method: 'POST',
+      body: {
+        name: 'Kavya Subramanian',
+        email: 'kavya@weavora.in',
+        password: 'password123',
+        city: 'Kumbakonam',
+        state: 'Tamil Nadu',
+        preferredRegion: 'Tamil Nadu',
+        preferredCraft: 'Silk',
+        bio: 'Collector of Thirubuvanam and Kanchipuram weaves.',
+      },
+    });
+    assert.equal(reg.status, 201);
+    const kavyaToken = reg.data.token;
+
+    // Dashboard automatically reflects the new registration
+    const afterReg = await apiFetch('/api/users/dashboard');
+    assert.equal(afterReg.status, 200);
+    assert.equal(afterReg.data.summary.totalUsers, initialTotal + 1);
+    assert.ok(afterReg.data.summary.newUsersToday >= 1);
+    assert.ok(afterReg.data.summary.activeUsersDaily >= 1);
+    assert.equal(afterReg.data.recentUsers[0].email, 'kavya@weavora.in');
+    assert.ok(afterReg.data.recentUsers[0].createdAt);
+
+    // Perform an interactive action (save a favorite)
+    const fav = await apiFetch('/api/user/favorites/1', { method: 'POST', token: kavyaToken });
+    assert.equal(fav.status, 200);
+
+    // Search and interactive filter reflect Kavya's real record
+    const searched = await apiFetch('/api/users/dashboard?q=kavya&filter=interactive');
+    assert.equal(searched.status, 200);
+    assert.equal(searched.data.users.length, 1);
+    assert.equal(searched.data.users[0].name, 'Kavya Subramanian');
+    assert.equal(searched.data.users[0].city, 'Kumbakonam');
+    assert.equal(searched.data.users[0].favoritesCount, 1);
+    assert.equal(searched.data.users[0].isInteractive, true);
+  });
 });

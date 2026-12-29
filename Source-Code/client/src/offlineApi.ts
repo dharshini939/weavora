@@ -24,12 +24,19 @@ import type {
   Textile,
   UserDashboardData,
   UserProfile,
+  UsersDashboardData,
 } from './types';
 
 const STORE_KEY = 'weavora_offline_store_v1';
 
 interface StoredUser extends UserProfile {
   password: string;
+}
+
+interface OfflineActivityLog {
+  userId: number;
+  action: string;
+  createdAt: string;
 }
 
 interface OfflineStore {
@@ -39,6 +46,7 @@ interface OfflineStore {
   quizAttemptsByUser: Record<number, QuizAttempt[]>;
   resourceBookmarksByUser: Record<number, Record<number, boolean>>;
   feedback: Array<FeedbackItem & { userId: number | null }>;
+  activityLogs?: OfflineActivityLog[];
   nextUserId: number;
   nextTextileId: number;
   nextAttemptId: number;
@@ -62,6 +70,7 @@ function buildInitialStore(): OfflineStore {
       preferredRegion: 'Tamil Nadu',
       preferredCraft: 'Silk',
       avatarHue: 28,
+      lastActiveAt: daysAgo(2),
       createdAt: daysAgo(21),
     },
     {
@@ -76,6 +85,7 @@ function buildInitialStore(): OfflineStore {
       preferredRegion: 'Tamil Nadu',
       preferredCraft: 'Brocade & Zari',
       avatarHue: 218,
+      lastActiveAt: daysAgo(45),
       createdAt: daysAgo(45),
     },
   ];
@@ -165,6 +175,14 @@ function buildInitialStore(): OfflineStore {
     nextTextileId: textiles.length + 1,
     nextAttemptId: 2,
     nextFeedbackId: 3,
+    activityLogs: [
+      { userId: 1, action: 'register', createdAt: daysAgo(21) },
+      { userId: 1, action: 'resource_bookmark', createdAt: daysAgo(4) },
+      { userId: 1, action: 'favorite', createdAt: daysAgo(3) },
+      { userId: 1, action: 'quiz_submit', createdAt: daysAgo(2) },
+      { userId: 1, action: 'feedback', createdAt: daysAgo(2) },
+      { userId: 2, action: 'register', createdAt: daysAgo(45) },
+    ],
   };
 }
 
@@ -249,6 +267,7 @@ export const offlineApi = {
       throw new Error('An account with this email already exists.');
     }
 
+    const nowIso = new Date().toISOString();
     const newUser: StoredUser = {
       id: store.nextUserId++,
       name: cleanName,
@@ -261,9 +280,12 @@ export const offlineApi = {
       preferredRegion: payload.preferredRegion || 'Tamil Nadu',
       preferredCraft: payload.preferredCraft || 'Silk',
       avatarHue: (cleanName.length * 37) % 360,
-      createdAt: new Date().toISOString(),
+      lastActiveAt: nowIso,
+      createdAt: nowIso,
     };
     store.users.push(newUser);
+    store.activityLogs = store.activityLogs || [];
+    store.activityLogs.push({ userId: newUser.id, action: 'register', createdAt: nowIso });
     saveStore(store);
     return { token: makeOfflineToken(newUser.id), user: sanitizeUser(store, newUser) };
   },
@@ -273,6 +295,11 @@ export const offlineApi = {
     const cleanEmail = payload.email.trim().toLowerCase();
     const found = store.users.find((u) => u.email === cleanEmail && u.password === payload.password);
     if (!found) throw new Error('Invalid email or password.');
+    const nowIso = new Date().toISOString();
+    found.lastActiveAt = nowIso;
+    store.activityLogs = store.activityLogs || [];
+    store.activityLogs.push({ userId: found.id, action: 'login', createdAt: nowIso });
+    saveStore(store);
     return { token: makeOfflineToken(found.id), user: sanitizeUser(store, found) };
   },
 
@@ -280,6 +307,11 @@ export const offlineApi = {
     const store = loadStore();
     const found = store.users.find((u) => u.email === email.trim().toLowerCase());
     if (!found) throw new Error('Demo account not found.');
+    const nowIso = new Date().toISOString();
+    found.lastActiveAt = nowIso;
+    store.activityLogs = store.activityLogs || [];
+    store.activityLogs.push({ userId: found.id, action: 'login', createdAt: nowIso });
+    saveStore(store);
     return { token: makeOfflineToken(found.id), user: sanitizeUser(store, found) };
   },
 
@@ -742,5 +774,177 @@ export const offlineApi = {
     fb.adminReply = payload.adminReply;
     saveStore(store);
     return { feedback: fb };
+  },
+
+  getUsersDashboard: async (params: { q?: string; filter?: string } = {}): Promise<UsersDashboardData> => {
+    const store = loadStore();
+    const now = new Date();
+    const nowMs = now.getTime();
+    const dayMs = 86_400_000;
+    const oneDayAgo = nowMs - dayMs;
+    const sevenDaysAgo = nowMs - 7 * dayMs;
+    const thirtyDaysAgo = nowMs - 30 * dayMs;
+    const logs = store.activityLogs || [];
+
+    const enrichedUsers = [...store.users]
+      .sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0))
+      .map((u) => {
+        const favoritesCount = (store.favoritesByUser[u.id] || []).length;
+        const quizCount = (store.quizAttemptsByUser[u.id] || []).length;
+        const resourcesCount = Object.keys(store.resourceBookmarksByUser[u.id] || {}).length;
+        const feedbackCount = store.feedback.filter((f) => f.userId === u.id).length;
+        const totalInteractions = favoritesCount + quizCount + resourcesCount + feedbackCount;
+        const createdMs = Date.parse(u.createdAt) || 0;
+        const lastActiveAt = u.lastActiveAt || u.createdAt;
+        const lastActiveMs = Date.parse(lastActiveAt) || createdMs;
+
+        return {
+          id: u.id,
+          name: u.name,
+          email: u.email,
+          role: u.role,
+          bio: u.bio,
+          city: u.city,
+          state: u.state,
+          preferredRegion: u.preferredRegion,
+          preferredCraft: u.preferredCraft,
+          avatarHue: u.avatarHue,
+          lastActiveAt,
+          createdAt: u.createdAt,
+          favoritesCount,
+          quizCount,
+          resourcesCount,
+          feedbackCount,
+          totalInteractions,
+          isNew: createdMs >= sevenDaysAgo,
+          isActive: lastActiveMs >= sevenDaysAgo,
+          isActiveToday: lastActiveMs >= oneDayAgo,
+          isInteractive: totalInteractions > 0,
+        };
+      });
+
+    const todayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+    const dailyStats = [];
+    for (let i = 6; i >= 0; i--) {
+      const start = new Date(todayStart.getTime() - i * dayMs);
+      const startMs = start.getTime();
+      const endMs = startMs + dayMs;
+      const regs = enrichedUsers.filter((u) => {
+        const t = Date.parse(u.createdAt) || 0;
+        return t >= startMs && t < endMs;
+      }).length;
+      const dayLogs = logs.filter((l) => {
+        const t = Date.parse(l.createdAt) || 0;
+        return t >= startMs && t < endMs;
+      });
+      const activeSet = new Set(dayLogs.map((l) => l.userId));
+      enrichedUsers.forEach((u) => {
+        const la = Date.parse(u.lastActiveAt) || 0;
+        if (la >= startMs && la < endMs) activeSet.add(u.id);
+      });
+      dailyStats.push({
+        label: start.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }),
+        registrations: regs,
+        activeUsers: activeSet.size,
+        interactions: dayLogs.filter((l) => l.action !== 'register' && l.action !== 'login').length,
+      });
+    }
+
+    const weeklyStats = [];
+    for (let w = 3; w >= 0; w--) {
+      const endMs = todayStart.getTime() + dayMs - w * 7 * dayMs;
+      const startMs = endMs - 7 * dayMs;
+      const regs = enrichedUsers.filter((u) => {
+        const t = Date.parse(u.createdAt) || 0;
+        return t >= startMs && t < endMs;
+      }).length;
+      const weekLogs = logs.filter((l) => {
+        const t = Date.parse(l.createdAt) || 0;
+        return t >= startMs && t < endMs;
+      });
+      const activeSet = new Set(weekLogs.map((l) => l.userId));
+      enrichedUsers.forEach((u) => {
+        const la = Date.parse(u.lastActiveAt) || 0;
+        if (la >= startMs && la < endMs) activeSet.add(u.id);
+      });
+      weeklyStats.push({
+        label: w === 0 ? 'This Week' : `${w}w Ago`,
+        registrations: regs,
+        activeUsers: activeSet.size,
+        interactions: weekLogs.filter((l) => l.action !== 'register' && l.action !== 'login').length,
+      });
+    }
+
+    const monthlyStats = [];
+    for (let m = 5; m >= 0; m--) {
+      const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - m, 1));
+      const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - m + 1, 1));
+      const startMs = start.getTime();
+      const endMs = end.getTime();
+      const regs = enrichedUsers.filter((u) => {
+        const t = Date.parse(u.createdAt) || 0;
+        return t >= startMs && t < endMs;
+      }).length;
+      const monthLogs = logs.filter((l) => {
+        const t = Date.parse(l.createdAt) || 0;
+        return t >= startMs && t < endMs;
+      });
+      const activeSet = new Set(monthLogs.map((l) => l.userId));
+      enrichedUsers.forEach((u) => {
+        const la = Date.parse(u.lastActiveAt) || 0;
+        if (la >= startMs && la < endMs) activeSet.add(u.id);
+      });
+      monthlyStats.push({
+        label: start.toLocaleDateString('en-US', { month: 'short', year: '2-digit', timeZone: 'UTC' }),
+        registrations: regs,
+        activeUsers: activeSet.size,
+        interactions: monthLogs.filter((l) => l.action !== 'register' && l.action !== 'login').length,
+      });
+    }
+
+    const regionMap = new Map<string, number>();
+    const craftMap = new Map<string, number>();
+    enrichedUsers.forEach((u) => {
+      regionMap.set(u.preferredRegion || 'Unspecified', (regionMap.get(u.preferredRegion || 'Unspecified') || 0) + 1);
+      craftMap.set(u.preferredCraft || 'Unspecified', (craftMap.get(u.preferredCraft || 'Unspecified') || 0) + 1);
+    });
+
+    const q = (params.q || '').trim().toLowerCase();
+    const filter = (params.filter || 'all').toLowerCase();
+    const users = enrichedUsers.filter((u) => {
+      if (filter === 'new' && !u.isNew) return false;
+      if (filter === 'active' && !u.isActive) return false;
+      if (filter === 'interactive' && !u.isInteractive) return false;
+      if (filter === 'admin' && u.role !== 'admin') return false;
+      if (q) {
+        const hay = [u.name, u.email, u.city, u.state, u.preferredRegion, u.preferredCraft, u.role, u.bio]
+          .join(' ')
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    return {
+      summary: {
+        totalUsers: enrichedUsers.length,
+        newUsersToday: enrichedUsers.filter((u) => (Date.parse(u.createdAt) || 0) >= oneDayAgo).length,
+        newUsersWeekly: enrichedUsers.filter((u) => (Date.parse(u.createdAt) || 0) >= sevenDaysAgo).length,
+        newUsersMonthly: enrichedUsers.filter((u) => (Date.parse(u.createdAt) || 0) >= thirtyDaysAgo).length,
+        activeUsersDaily: enrichedUsers.filter((u) => (Date.parse(u.lastActiveAt) || 0) >= oneDayAgo).length,
+        activeUsersWeekly: enrichedUsers.filter((u) => (Date.parse(u.lastActiveAt) || 0) >= sevenDaysAgo).length,
+        activeUsersMonthly: enrichedUsers.filter((u) => (Date.parse(u.lastActiveAt) || 0) >= thirtyDaysAgo).length,
+        interactiveUsersCount: enrichedUsers.filter((u) => u.isInteractive).length,
+        totalInteractions: enrichedUsers.reduce((sum, u) => sum + u.totalInteractions, 0),
+      },
+      dailyStats,
+      weeklyStats,
+      monthlyStats,
+      regionBreakdown: [...regionMap.entries()].map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count),
+      craftBreakdown: [...craftMap.entries()].map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count),
+      recentUsers: enrichedUsers.slice(0, 5),
+      users,
+      generatedAt: now.toISOString(),
+    };
   },
 };

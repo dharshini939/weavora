@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { hashPassword, requireAuth, signToken, verifyPassword } from '../auth.js';
-import { getPublicUserById, getUserStats } from '../queries.js';
+import { getPublicUserById, getUserStats, recordUserActivity } from '../queries.js';
 
 export function createAuthRouter(db) {
   const router = Router();
@@ -40,8 +40,8 @@ export function createAuthRouter(db) {
     const now = new Date().toISOString();
     const result = db
       .prepare(
-        `INSERT INTO users (name, email, password_hash, role, bio, city, state, preferred_region, preferred_craft, avatar_hue, created_at)
-         VALUES (?, ?, ?, 'user', ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO users (name, email, password_hash, role, bio, city, state, preferred_region, preferred_craft, avatar_hue, last_active_at, created_at)
+         VALUES (?, ?, ?, 'user', ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         cleanName,
@@ -53,10 +53,12 @@ export function createAuthRouter(db) {
         String(preferredRegion).trim() || 'Tamil Nadu',
         String(preferredCraft).trim() || 'Silk',
         hue,
+        now,
         now
       );
 
     const userId = Number(result.lastInsertRowid);
+    recordUserActivity(db, userId, 'register', now);
     const token = signToken({ sub: userId, role: 'user' });
     const profile = getPublicUserById(db, userId);
 
@@ -80,6 +82,7 @@ export function createAuthRouter(db) {
       return res.status(401).json({ error: 'Invalid email or password.' });
     }
 
+    recordUserActivity(db, user.id, 'login');
     const token = signToken({ sub: user.id, role: user.role });
     const profile = getPublicUserById(db, user.id);
     return res.json({
@@ -95,6 +98,7 @@ export function createAuthRouter(db) {
     if (!user) {
       return res.status(404).json({ error: 'Demo account not found.' });
     }
+    recordUserActivity(db, user.id, 'login');
     const token = signToken({ sub: user.id, role: user.role });
     const profile = getPublicUserById(db, user.id);
     return res.json({

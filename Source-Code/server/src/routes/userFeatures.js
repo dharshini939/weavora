@@ -5,11 +5,23 @@ import {
   formatTextile,
   getPublicUserById,
   getUserFavoriteIds,
+  getUsersDashboardData,
   getUserStats,
+  recordUserActivity,
 } from '../queries.js';
 
 export function createUserFeaturesRouter(db) {
   const router = Router();
+
+  // Complete real-time Users Analytics & Directory Dashboard backed by SQLite
+  router.get('/users/dashboard', (req, res) => {
+    const { q = '', filter = 'all' } = req.query;
+    const data = getUsersDashboardData(db, {
+      q: String(q || ''),
+      filter: String(filter || 'all'),
+    });
+    res.json(data);
+  });
 
   // Dashboard aggregation for logged-in user
   router.get('/user/dashboard', requireAuth, (req, res) => {
@@ -108,6 +120,7 @@ export function createUserFeaturesRouter(db) {
     );
 
     const updated = getPublicUserById(db, req.user.id);
+    recordUserActivity(db, req.user.id, 'profile_update');
     return res.json({
       user: { ...updated, stats: getUserStats(db, req.user.id) },
     });
@@ -150,6 +163,7 @@ export function createUserFeaturesRouter(db) {
     }
 
     const favIds = [...getUserFavoriteIds(db, req.user.id)];
+    recordUserActivity(db, req.user.id, 'favorite');
     return res.json({ favorited, favoriteIds: favIds, count: favIds.length });
   });
 
@@ -184,6 +198,7 @@ export function createUserFeaturesRouter(db) {
         'INSERT INTO resource_bookmarks (user_id, resource_id, completed, created_at) VALUES (?, ?, ?, ?)'
       ).run(req.user.id, resourceId, nextCompleted, new Date().toISOString());
     }
+    recordUserActivity(db, req.user.id, 'resource_bookmark');
     return res.json({ bookmarked: true, completed: Boolean(nextCompleted) });
   });
 
@@ -249,12 +264,14 @@ export function createUserFeaturesRouter(db) {
 
     let attemptId = null;
     if (req.user) {
+      const nowIso = new Date().toISOString();
       const ins = db
         .prepare(
           'INSERT INTO quiz_attempts (user_id, category, score, total, percentage, created_at) VALUES (?, ?, ?, ?, ?, ?)'
         )
-        .run(req.user.id, String(category), score, total, percentage, new Date().toISOString());
+        .run(req.user.id, String(category), score, total, percentage, nowIso);
       attemptId = Number(ins.lastInsertRowid);
+      recordUserActivity(db, req.user.id, 'quiz_submit', nowIso);
     }
 
     return res.json({
@@ -313,6 +330,10 @@ export function createUserFeaturesRouter(db) {
          FROM feedback WHERE id = ?`
       )
       .get(Number(result.lastInsertRowid));
+
+    if (req.user) {
+      recordUserActivity(db, req.user.id, 'feedback', now);
+    }
 
     return res.status(201).json({ feedback: created });
   });

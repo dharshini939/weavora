@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
+  BarChart3,
   BookOpen,
   Calendar,
   Compass,
@@ -56,6 +57,7 @@ import { FavoritesView } from './components/FavoritesView';
 import { ProfileView } from './components/ProfileView';
 import { FeedbackView } from './components/FeedbackView';
 import { AdminDashboardView } from './components/AdminDashboardView';
+import { UsersDashboardView } from './components/UsersDashboardView';
 
 export function App() {
   const [darkMode, setDarkMode] = useState<boolean>(() => {
@@ -82,6 +84,7 @@ export function App() {
   const [comparedIds, setComparedIds] = useState<number[]>([]);
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState<string | null>(null);
+  const [usersRefreshSignal, setUsersRefreshSignal] = useState(0);
 
   const notify = useCallback((msg: string) => {
     setToast(msg);
@@ -147,6 +150,7 @@ export function App() {
     setStoredToken(token);
     setCurrentUser(user);
     setAuthModalMode(null);
+    setUsersRefreshSignal((n) => n + 1);
     notify(`Welcome, ${user.name}!`);
     await loadCatalog();
   }
@@ -173,6 +177,7 @@ export function App() {
       if (activeTextile?.id === t.id) {
         setActiveTextile({ ...activeTextile, isFavorite: res.favorited });
       }
+      setUsersRefreshSignal((n) => n + 1);
       notify(res.favorited ? `Saved ${t.name} to Favorites.` : `Removed ${t.name} from Favorites.`);
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Failed to update favorite');
@@ -206,6 +211,7 @@ export function App() {
     { id: 'compare', label: `Compare${comparedIds.length ? ` (${comparedIds.length})` : ''}`, icon: GitCompare },
     { id: 'quiz', label: 'Quiz', icon: HelpCircle },
     { id: 'resources', label: 'Learn', icon: BookOpen },
+    { id: 'users-dashboard', label: 'Users Analytics', icon: BarChart3 },
     { id: 'feedback', label: 'Feedback', icon: MessageSquare },
   ];
 
@@ -549,7 +555,10 @@ export function App() {
               <QuizView
                 currentUser={currentUser}
                 onRequireAuth={() => setAuthModalMode('login')}
-                onScoreSaved={restoreSession}
+                onScoreSaved={() => {
+                  restoreSession();
+                  setUsersRefreshSignal((n) => n + 1);
+                }}
               />
             )}
             {view === 'resources' && (
@@ -557,7 +566,10 @@ export function App() {
                 resources={resources}
                 currentUser={currentUser}
                 onRequireAuth={() => setAuthModalMode('login')}
-                onResourcesChange={setResources}
+                onResourcesChange={(next) => {
+                  setResources(next);
+                  setUsersRefreshSignal((n) => n + 1);
+                }}
               />
             )}
             {view === 'dashboard' && (
@@ -571,6 +583,7 @@ export function App() {
                 onRequireAuth={() => setAuthModalMode('login')}
               />
             )}
+            {view === 'users-dashboard' && <UsersDashboardView refreshSignal={usersRefreshSignal} />}
             {view === 'favorites' && (
               <FavoritesView
                 textiles={textiles}
@@ -586,14 +599,20 @@ export function App() {
               <ProfileView
                 currentUser={currentUser}
                 onRequireAuth={() => setAuthModalMode('login')}
-                onUserUpdated={(u) => setCurrentUser(u)}
+                onUserUpdated={(u) => {
+                  setCurrentUser(u);
+                  setUsersRefreshSignal((n) => n + 1);
+                }}
               />
             )}
             {view === 'feedback' && (
               <FeedbackView
                 currentUser={currentUser}
                 textiles={textiles}
-                onFeedbackSubmitted={restoreSession}
+                onFeedbackSubmitted={() => {
+                  restoreSession();
+                  setUsersRefreshSignal((n) => n + 1);
+                }}
               />
             )}
             {view === 'admin' && (
@@ -621,6 +640,9 @@ export function App() {
             </button>
             <button type="button" onClick={() => navigate('quiz')} className="hover:text-[var(--accent-crimson)]">
               Quiz
+            </button>
+            <button type="button" onClick={() => navigate('users-dashboard')} className="hover:text-[var(--accent-crimson)]">
+              Users Analytics
             </button>
             <button type="button" onClick={() => navigate('feedback')} className="hover:text-[var(--accent-crimson)]">
               Feedback

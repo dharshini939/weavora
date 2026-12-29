@@ -14,6 +14,7 @@ import type {
   Textile,
   UserDashboardData,
   UserProfile,
+  UsersDashboardData,
 } from './types';
 
 const TOKEN_KEY = 'weavora_heritage_token';
@@ -176,6 +177,17 @@ export const api = {
       () => request<UserDashboardData>('/api/user/dashboard'),
       () => offlineApi.getDashboard(getStoredToken())
     ),
+
+  getUsersDashboard: (params: { q?: string; filter?: string } = {}) => {
+    const qs = new URLSearchParams();
+    if (params.q) qs.set('q', params.q);
+    if (params.filter && params.filter !== 'all') qs.set('filter', params.filter);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return withFallback(
+      () => request<UsersDashboardData>(`/api/users/dashboard${suffix}`),
+      () => offlineApi.getUsersDashboard(params)
+    );
+  },
 
   updateProfile: (payload: {
     name: string;

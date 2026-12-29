@@ -144,10 +144,235 @@ export function getPublicUserById(db, userId) {
               preferred_region as preferredRegion,
               preferred_craft as preferredCraft,
               avatar_hue as avatarHue,
+              last_active_at as lastActiveAt,
               created_at as createdAt
        FROM users WHERE id = ?`
     )
     .get(userId);
+}
+
+export function recordUserActivity(db, userId, action, timestamp = new Date().toISOString()) {
+  if (!userId) return;
+  db.prepare('UPDATE users SET last_active_at = ? WHERE id = ?').run(timestamp, userId);
+  db.prepare('INSERT INTO user_activity_logs (user_id, action, created_at) VALUES (?, ?, ?)').run(
+    userId,
+    String(action || 'activity'),
+    timestamp
+  );
+}
+
+function startOfDayUtc(date) {
+  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+}
+
+function formatDayLabel(date) {
+  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+}
+
+function formatMonthLabel(date) {
+  return date.toLocaleDateString('en-US', { month: 'short', year: '2-digit', timeZone: 'UTC' });
+}
+
+export function getUsersDashboardData(db, { q = '', filter = 'all' } = {}) {
+  const now = new Date();
+  const nowMs = now.getTime();
+  const dayMs = 86_400_000;
+  const oneDayAgo = nowMs - dayMs;
+  const sevenDaysAgo = nowMs - 7 * dayMs;
+  const thirtyDaysAgo = nowMs - 30 * dayMs;
+
+  const rawUsers = db
+    .prepare(
+      `SELECT u.id, u.name, u.email, u.role, u.bio, u.city, u.state,
+              u.preferred_region as preferredRegion,
+              u.preferred_craft as preferredCraft,
+              u.avatar_hue as avatarHue,
+              u.last_active_at as lastActiveAt,
+              u.created_at as createdAt,
+              (SELECT COUNT(*) FROM favorites f WHERE f.user_id = u.id) as favoritesCount,
+              (SELECT COUNT(*) FROM quiz_attempts qa WHERE qa.user_id = u.id) as quizCount,
+              (SELECT COUNT(*) FROM resource_bookmarks rb WHERE rb.user_id = u.id) as resourcesCount,
+              (SELECT COUNT(*) FROM feedback fb WHERE fb.user_id = u.id) as feedbackCount
+       FROM users u
+       ORDER BY u.created_at DESC`
+    )
+    .all();
+
+  const activityLogs = db
+    .prepare('SELECT user_id as userId, action, created_at as createdAt FROM user_activity_logs ORDER BY created_at DESC')
+    .all();
+
+  const enrichedUsers = rawUsers.map((u) => {
+    const createdMs = Date.parse(u.createdAt) || 0;
+    const lastActiveMs = Date.parse(u.lastActiveAt || u.createdAt) || createdMs;
+    const totalInteractions =
+      Number(u.favoritesCount) + Number(u.quizCount) + Number(u.resourcesCount) + Number(u.feedbackCount);
+
+    return {
+      ...u,
+      lastActiveAt: u.lastActiveAt || u.createdAt,
+      favoritesCount: Number(u.favoritesCount),
+      quizCount: Number(u.quizCount),
+      resourcesCount: Number(u.resourcesCount),
+      feedbackCount: Number(u.feedbackCount),
+      totalInteractions,
+      isNew: createdMs >= sevenDaysAgo,
+      isActive: lastActiveMs >= sevenDaysAgo,
+      isActiveToday: lastActiveMs >= oneDayAgo,
+      isInteractive: totalInteractions > 0,
+    };
+  });
+
+  const totalUsers = enrichedUsers.length;
+  const newUsersToday = enrichedUsers.filter((u) => (Date.parse(u.createdAt) || 0) >= oneDayAgo).length;
+  const newUsersWeekly = enrichedUsers.filter((u) => (Date.parse(u.createdAt) || 0) >= sevenDaysAgo).length;
+  const newUsersMonthly = enrichedUsers.filter((u) => (Date.parse(u.createdAt) || 0) >= thirtyDaysAgo).length;
+
+  const activeUsersDaily = enrichedUsers.filter((u) => (Date.parse(u.lastActiveAt) || 0) >= oneDayAgo).length;
+  const activeUsersWeekly = enrichedUsers.filter((u) => (Date.parse(u.lastActiveAt) || 0) >= sevenDaysAgo).length;
+  const activeUsersMonthly = enrichedUsers.filter((u) => (Date.parse(u.lastActiveAt) || 0) >= thirtyDaysAgo).length;
+
+  const interactiveUsersCount = enrichedUsers.filter((u) => u.isInteractive).length;
+  const totalInteractions = enrichedUsers.reduce((sum, u) => sum + u.totalInteractions, 0);
+
+  // Daily series: last 7 days
+  const todayStart = startOfDayUtc(now);
+  const dailyStats = [];
+  for (let i = 6; i >= 0; i--) {
+    const start = new Date(todayStart.getTime() - i * dayMs);
+    const end = new Date(start.getTime() + dayMs);
+    const startMs = start.getTime();
+    const endMs = end.getTime();
+    const regs = enrichedUsers.filter((u) => {
+      const t = Date.parse(u.createdAt) || 0;
+      return t >= startMs && t < endMs;
+    }).length;
+    const dayLogs = activityLogs.filter((l) => {
+      const t = Date.parse(l.createdAt) || 0;
+      return t >= startMs && t < endMs;
+    });
+    const activeSet = new Set(dayLogs.map((l) => l.userId));
+    enrichedUsers.forEach((u) => {
+      const la = Date.parse(u.lastActiveAt) || 0;
+      if (la >= startMs && la < endMs) activeSet.add(u.id);
+    });
+    const interactions = dayLogs.filter((l) => l.action !== 'register' && l.action !== 'login').length;
+    dailyStats.push({
+      label: formatDayLabel(start),
+      registrations: regs,
+      activeUsers: activeSet.size,
+      interactions,
+    });
+  }
+
+  // Weekly series: last 4 weeks
+  const weeklyStats = [];
+  for (let w = 3; w >= 0; w--) {
+    const endMs = todayStart.getTime() + dayMs - w * 7 * dayMs;
+    const startMs = endMs - 7 * dayMs;
+    const regs = enrichedUsers.filter((u) => {
+      const t = Date.parse(u.createdAt) || 0;
+      return t >= startMs && t < endMs;
+    }).length;
+    const logsInWeek = activityLogs.filter((l) => {
+      const t = Date.parse(l.createdAt) || 0;
+      return t >= startMs && t < endMs;
+    });
+    const activeSet = new Set(logsInWeek.map((l) => l.userId));
+    enrichedUsers.forEach((u) => {
+      const la = Date.parse(u.lastActiveAt) || 0;
+      if (la >= startMs && la < endMs) activeSet.add(u.id);
+    });
+    const interactions = logsInWeek.filter((l) => l.action !== 'register' && l.action !== 'login').length;
+    weeklyStats.push({
+      label: w === 0 ? 'This Week' : `${w}w Ago`,
+      registrations: regs,
+      activeUsers: activeSet.size,
+      interactions,
+    });
+  }
+
+  // Monthly series: last 6 calendar months
+  const monthlyStats = [];
+  for (let m = 5; m >= 0; m--) {
+    const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - m, 1));
+    const monthEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - m + 1, 1));
+    const startMs = monthStart.getTime();
+    const endMs = monthEnd.getTime();
+    const regs = enrichedUsers.filter((u) => {
+      const t = Date.parse(u.createdAt) || 0;
+      return t >= startMs && t < endMs;
+    }).length;
+    const logsInMonth = activityLogs.filter((l) => {
+      const t = Date.parse(l.createdAt) || 0;
+      return t >= startMs && t < endMs;
+    });
+    const activeSet = new Set(logsInMonth.map((l) => l.userId));
+    enrichedUsers.forEach((u) => {
+      const la = Date.parse(u.lastActiveAt) || 0;
+      if (la >= startMs && la < endMs) activeSet.add(u.id);
+    });
+    const interactions = logsInMonth.filter((l) => l.action !== 'register' && l.action !== 'login').length;
+    monthlyStats.push({
+      label: formatMonthLabel(monthStart),
+      registrations: regs,
+      activeUsers: activeSet.size,
+      interactions,
+    });
+  }
+
+  const regionCounts = new Map();
+  const craftCounts = new Map();
+  for (const u of enrichedUsers) {
+    const reg = u.preferredRegion || 'Unspecified';
+    const craft = u.preferredCraft || 'Unspecified';
+    regionCounts.set(reg, (regionCounts.get(reg) || 0) + 1);
+    craftCounts.set(craft, (craftCounts.get(craft) || 0) + 1);
+  }
+  const regionBreakdown = [...regionCounts.entries()]
+    .map(([label, count]) => ({ label, count }))
+    .sort((a, b) => b.count - a.count);
+  const craftBreakdown = [...craftCounts.entries()]
+    .map(([label, count]) => ({ label, count }))
+    .sort((a, b) => b.count - a.count);
+
+  const search = String(q || '').trim().toLowerCase();
+  const filterKey = String(filter || 'all').toLowerCase();
+  const filteredUsers = enrichedUsers.filter((u) => {
+    if (filterKey === 'new' && !u.isNew) return false;
+    if (filterKey === 'active' && !u.isActive) return false;
+    if (filterKey === 'interactive' && !u.isInteractive) return false;
+    if (filterKey === 'admin' && u.role !== 'admin') return false;
+    if (search) {
+      const hay = [u.name, u.email, u.city, u.state, u.preferredRegion, u.preferredCraft, u.role, u.bio]
+        .join(' ')
+        .toLowerCase();
+      if (!hay.includes(search)) return false;
+    }
+    return true;
+  });
+
+  return {
+    summary: {
+      totalUsers,
+      newUsersToday,
+      newUsersWeekly,
+      newUsersMonthly,
+      activeUsersDaily,
+      activeUsersWeekly,
+      activeUsersMonthly,
+      interactiveUsersCount,
+      totalInteractions,
+    },
+    dailyStats,
+    weeklyStats,
+    monthlyStats,
+    regionBreakdown,
+    craftBreakdown,
+    recentUsers: enrichedUsers.slice(0, 5),
+    users: filteredUsers,
+    generatedAt: now.toISOString(),
+  };
 }
 
 export function getUserFavoriteIds(db, userId) {

@@ -95,11 +95,18 @@ export function attachOptionalUser(db) {
                   preferred_region as preferredRegion,
                   preferred_craft as preferredCraft,
                   avatar_hue as avatarHue,
+                  last_active_at as lastActiveAt,
                   created_at as createdAt
            FROM users WHERE id = ?`
         )
         .get(decoded.sub);
       if (user) {
+        const nowIso = new Date().toISOString();
+        const lastMs = Date.parse(user.lastActiveAt || '') || 0;
+        if (Date.now() - lastMs > 60_000) {
+          db.prepare('UPDATE users SET last_active_at = ? WHERE id = ?').run(nowIso, user.id);
+          user.lastActiveAt = nowIso;
+        }
         req.user = user;
       }
     }

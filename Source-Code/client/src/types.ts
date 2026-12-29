@@ -12,6 +12,7 @@ export type AppView =
   | 'quiz'
   | 'resources'
   | 'dashboard'
+  | 'users-dashboard'
   | 'favorites'
   | 'profile'
   | 'feedback'
@@ -36,6 +37,7 @@ export interface UserProfile {
   preferredRegion: string;
   preferredCraft: string;
   avatarHue: number;
+  lastActiveAt?: string;
   createdAt: string;
   stats?: UserStats;
 }
@@ -261,4 +263,62 @@ export interface AdminOverviewData {
   }>;
   feedback: FeedbackItem[];
   textiles: Textile[];
+}
+
+export interface UsersPeriodPoint {
+  label: string;
+  registrations: number;
+  activeUsers: number;
+  interactions: number;
+}
+
+export interface UsersBreakdownPoint {
+  label: string;
+  count: number;
+}
+
+export interface DirectoryUserRecord {
+  id: number;
+  name: string;
+  email: string;
+  role: 'user' | 'admin';
+  bio: string;
+  city: string;
+  state: string;
+  preferredRegion: string;
+  preferredCraft: string;
+  avatarHue: number;
+  lastActiveAt: string;
+  createdAt: string;
+  favoritesCount: number;
+  quizCount: number;
+  resourcesCount: number;
+  feedbackCount: number;
+  totalInteractions: number;
+  isNew: boolean;
+  isActive: boolean;
+  isActiveToday: boolean;
+  isInteractive: boolean;
+}
+
+export interface UsersDashboardData {
+  summary: {
+    totalUsers: number;
+    newUsersToday: number;
+    newUsersWeekly: number;
+    newUsersMonthly: number;
+    activeUsersDaily: number;
+    activeUsersWeekly: number;
+    activeUsersMonthly: number;
+    interactiveUsersCount: number;
+    totalInteractions: number;
+  };
+  dailyStats: UsersPeriodPoint[];
+  weeklyStats: UsersPeriodPoint[];
+  monthlyStats: UsersPeriodPoint[];
+  regionBreakdown: UsersBreakdownPoint[];
+  craftBreakdown: UsersBreakdownPoint[];
+  recentUsers: DirectoryUserRecord[];
+  users: DirectoryUserRecord[];
+  generatedAt: string;
 }

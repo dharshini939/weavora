@@ -36,6 +36,14 @@ export function createDatabase(dbPath) {
       preferred_region TEXT NOT NULL DEFAULT 'Tamil Nadu',
       preferred_craft TEXT NOT NULL DEFAULT 'Silk',
       avatar_hue INTEGER NOT NULL DEFAULT 32,
+      last_active_at TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS user_activity_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      action TEXT NOT NULL,
       created_at TEXT NOT NULL
     );
 
@@ -203,6 +211,13 @@ export function createDatabase(dbPath) {
     );
   `);
 
+  // Safe schema migration for existing SQLite databases created before last_active_at
+  const userCols = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
+  if (!userCols.includes('last_active_at')) {
+    db.exec("ALTER TABLE users ADD COLUMN last_active_at TEXT NOT NULL DEFAULT '';");
+  }
+  db.exec("UPDATE users SET last_active_at = created_at WHERE last_active_at = '';");
+
   return db;
 }
 
@@ -214,8 +229,8 @@ export function seedDatabase(db) {
   const daysAgo = (d) => new Date(Date.now() - d * 86_400_000).toISOString();
 
   const insertUser = db.prepare(`
-    INSERT INTO users (name, email, password_hash, role, bio, city, state, preferred_region, preferred_craft, avatar_hue, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO users (name, email, password_hash, role, bio, city, state, preferred_region, preferred_craft, avatar_hue, last_active_at, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   const demoUserRes = insertUser.run(
     'Ananya Sundaram',
@@ -228,11 +243,12 @@ export function seedDatabase(db) {
     'Tamil Nadu',
     'Silk',
     28,
+    daysAgo(2),
     daysAgo(21)
   );
   const ananyaId = Number(demoUserRes.lastInsertRowid);
 
-  insertUser.run(
+  const adminRes = insertUser.run(
     'Dr. Kavitha Ramanathan',
     'admin@weavora.in',
     hashPassword('admin123'),
@@ -243,8 +259,20 @@ export function seedDatabase(db) {
     'Tamil Nadu',
     'Brocade & Zari',
     218,
+    daysAgo(45),
     daysAgo(45)
   );
+  const adminId = Number(adminRes.lastInsertRowid);
+
+  const insertActivity = db.prepare(
+    'INSERT INTO user_activity_logs (user_id, action, created_at) VALUES (?, ?, ?)'
+  );
+  insertActivity.run(ananyaId, 'register', daysAgo(21));
+  insertActivity.run(ananyaId, 'resource_bookmark', daysAgo(4));
+  insertActivity.run(ananyaId, 'favorite', daysAgo(3));
+  insertActivity.run(ananyaId, 'quiz_submit', daysAgo(2));
+  insertActivity.run(ananyaId, 'feedback', daysAgo(2));
+  insertActivity.run(adminId, 'register', daysAgo(45));
 
   const insertTextile = db.prepare(`
     INSERT INTO textiles (
